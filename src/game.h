@@ -4,6 +4,9 @@
 
 #include "lib_math.h"
 
+#define GAME_WORLD_SIZE 16384
+#define GAME_WORLD_SIZE_2 8192
+
 #define pixel(s, x, y) ((s)->buffer[(((s)->height - (y) - 1) * (s)->width) + (x)])
 
 typedef struct {
@@ -36,11 +39,13 @@ typedef struct {
 
 typedef struct {
     Transform transform;
+    int vertices[36]; // distances from center for each vertex at angles 0-360, step by 10 deg
+    int radius;
 } Asteroid;
 
 typedef struct {
     Spaceship *player;
-    Asteroid *asteroids[1000];
+    Asteroid *asteroids[1024];
     unsigned int num_asteroids;
 } World;
 

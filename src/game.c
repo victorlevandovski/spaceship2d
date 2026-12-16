@@ -28,19 +28,48 @@ static void render_line(Screen *screen, Vec2i from, Vec2i to, uint32_t c)
     }
 }
 
+static void init_asteroid(Asteroid *asteroid)
+{
+    asteroid->radius = (int) rand_between(10, 120);
+    double min_radius = asteroid->radius * 0.75;
+
+    asteroid->vertices[0] = (int) rand_between(min_radius, asteroid->radius);
+    asteroid->vertices[9] = (int) rand_between(min_radius, asteroid->radius);
+    asteroid->vertices[18] = (int) rand_between(min_radius, asteroid->radius);
+    asteroid->vertices[27] = (int) rand_between(min_radius, asteroid->radius);
+
+    for (int i = 0; i < 4; i++) {
+        double from = (double) asteroid->vertices[i * 9];
+        double to = (double) asteroid->vertices[i < 3 ? i * 9 + 9 : 0];
+        double delta = (to - from) / 9.0;
+        for (int j = 1; j < 9; j++) {
+            from += delta;
+            asteroid->vertices[i * 9 + j] = (int) rand_between(from * 0.98, from * 1.05);
+        }
+    }
+}
+
 void game_init_world(World *world)
 {
     world->num_asteroids = 0;
 
-    for (int a = 0; a < 100; ++a) {
-        Asteroid *asteroid = malloc(sizeof(Asteroid));
-        asteroid->transform = (Transform) {
-            .position = {.x = rand_between(-1920, 1920), .y = rand_between(-1920, 1920)},
-            .rotation = 0.0,
-        };
+    int grid_size = 512;
+    int grid_sections = 32;
+    int half_grid = (int) (grid_size * grid_sections * 0.5);
 
-        world->asteroids[a] = asteroid;
-        ++world->num_asteroids;
+    for (int gx = 0; gx < grid_sections; ++gx) {
+        for (int gy = 0; gy < grid_sections; ++gy) {
+            Asteroid *asteroid = malloc(sizeof(Asteroid));
+            init_asteroid(asteroid);
+            asteroid->transform = (Transform) {
+                .position = {
+                    .x = rand_between(gx * grid_size - half_grid + asteroid->radius, gx * grid_size - half_grid - asteroid->radius + grid_size),
+                    .y = rand_between(gy * grid_size - half_grid + asteroid->radius, gy * grid_size - half_grid - asteroid->radius + grid_size)
+                },
+                .rotation = 0.0,
+            };
+            world->asteroids[world->num_asteroids++] = asteroid;
+        }
     }
 
     Spaceship *player = malloc(sizeof(Spaceship));
@@ -86,18 +115,31 @@ void game_draw_world(World *world, Screen *screen)
 
     for (int a = 0; a < world->num_asteroids; ++a) {
         Asteroid *asteroid = world->asteroids[a];
-        render_line(
-            screen,
-            (Vec2i) {(int) asteroid->transform.position.x + offset.x - 2, (int) asteroid->transform.position.y + offset.y - 2},
-            (Vec2i) {(int) asteroid->transform.position.x + offset.x + 2, (int) asteroid->transform.position.y + offset.y + 2},
-            0xffcc00
-        );
-        render_line(
-            screen,
-            (Vec2i) {(int) asteroid->transform.position.x + offset.x - 2, (int) asteroid->transform.position.y + offset.y + 2},
-            (Vec2i) {(int) asteroid->transform.position.x + offset.x + 2, (int) asteroid->transform.position.y + offset.y - 2},
-            0xffcc00
-        );
+
+        int position_x = (int) asteroid->transform.position.x + offset.x;
+        int position_y = (int) asteroid->transform.position.y + offset.y;
+
+        if (position_x + asteroid->radius < 0 || position_x - asteroid->radius > screen->width)
+            continue;
+
+        if (position_y + asteroid->radius < 0 || position_y - asteroid->radius > screen->height)
+            continue;
+
+        int vx_prev = (int) (asteroid->vertices[35] * cos(350 * DEG2RAD));
+        int vy_prev = (int) (asteroid->vertices[35] * sin(350 * DEG2RAD));
+
+        for (int deg = 0, v = 0; deg < 360; deg += 10, v++) {
+            int vx = (int) (asteroid->vertices[v] * cos(deg * DEG2RAD));
+            int vy = (int) (asteroid->vertices[v] * sin(deg * DEG2RAD));
+            render_line(
+                screen,
+                (Vec2i) {(int) asteroid->transform.position.x + offset.x + vx_prev, (int) asteroid->transform.position.y + offset.y + vy_prev},
+                (Vec2i) {(int) asteroid->transform.position.x + offset.x + vx, (int) asteroid->transform.position.y + offset.y + vy},
+                0x999988
+            );
+            vx_prev = vx;
+            vy_prev = vy;
+        }
     }
 
 
@@ -110,9 +152,9 @@ void game_draw_world(World *world, Screen *screen)
         .y = screen->height_2,
     };
 
-    render_line(screen, vec2i_add(side1, position), vec2i_add(nose, position), 0xffcc00);
-    render_line(screen, vec2i_add(nose, position), vec2i_add(side2, position), 0xffcc00);
-    render_line(screen, vec2i_add(side2, position), vec2i_add(side1, position), 0xffcc00);
+    render_line(screen, vec2i_add(side1, position), vec2i_add(nose, position), 0xffffff);
+    render_line(screen, vec2i_add(nose, position), vec2i_add(side2, position), 0xffffff);
+    render_line(screen, vec2i_add(side2, position), vec2i_add(side1, position), 0xffffff);
 
     if (world->player->controls.current_thrust > 0.0) {
         Vec2i p1 = vec2i_rotate((Vec2i) {-32, 0}, world->player->transform.rotation);
