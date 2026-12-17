@@ -30,21 +30,25 @@ static void render_line(Screen *screen, Vec2i from, Vec2i to, uint32_t c)
 
 static void init_asteroid(Asteroid *asteroid)
 {
-    asteroid->radius = (int) rand_between(10, 120);
+    asteroid->visible = 0;
+    asteroid->radius = (int) rand_between(20, 120);
     double min_radius = asteroid->radius * 0.75;
 
     asteroid->vertices[0] = (int) rand_between(min_radius, asteroid->radius);
-    asteroid->vertices[9] = (int) rand_between(min_radius, asteroid->radius);
     asteroid->vertices[18] = (int) rand_between(min_radius, asteroid->radius);
-    asteroid->vertices[27] = (int) rand_between(min_radius, asteroid->radius);
+    asteroid->vertices[36] = (int) rand_between(min_radius, asteroid->radius);
+    asteroid->vertices[54] = (int) rand_between(min_radius, asteroid->radius);
+
+    asteroid->radius = (int) fmax(asteroid->vertices[0], fmax(asteroid->vertices[18], fmax(asteroid->vertices[36], asteroid->vertices[54])));
 
     for (int i = 0; i < 4; i++) {
-        double from = (double) asteroid->vertices[i * 9];
-        double to = (double) asteroid->vertices[i < 3 ? i * 9 + 9 : 0];
-        double delta = (to - from) / 9.0;
-        for (int j = 1; j < 9; j++) {
+        double from = (double) asteroid->vertices[i * 18];
+        double to = (double) asteroid->vertices[i < 3 ? i * 18 + 18 : 0];
+        double delta = (to - from) / 17.0;
+        for (int j = 1; j < 18; j++) {
             from += delta;
-            asteroid->vertices[i * 9 + j] = (int) rand_between(from * 0.98, from * 1.05);
+            asteroid->vertices[i * 18 + j] = (int) rand_between(from * 0.99, from * 1.02);
+            asteroid->radius = (int) fmax(asteroid->radius, asteroid->vertices[i * 18 + j]);
         }
     }
 }
@@ -86,12 +90,48 @@ void game_init_world(World *world)
         .input_thrust = 0.0,
         .input_rudder = 0.0,
     };
+    player->state = SPACESHIP_STATE_FREE;
 
     world->player = player;
 }
 
+static void get_spaceship_vertices(Vec2i *vertices, Spaceship *spaceship)
+{
+    vertices[0] = vec2i_rotate((Vec2i) {16, 0}, spaceship->transform.rotation);
+    vertices[1] = vec2i_rotate((Vec2i) {-16, 8}, spaceship->transform.rotation);
+    vertices[2] = vec2i_rotate((Vec2i) {-16, -8}, spaceship->transform.rotation);
+}
+
+static int player_intersects_asteroid(Spaceship *player, Asteroid *asteroid)
+{
+    Vec2i spaceship_vertices[3];
+    get_spaceship_vertices(spaceship_vertices, player);
+
+    Vec2 v0 = {(double) spaceship_vertices[0].x, (double) spaceship_vertices[0].y};
+    Vec2 v1 = {(double) spaceship_vertices[1].x, (double) spaceship_vertices[1].y};
+    Vec2 v2 = {(double) spaceship_vertices[2].x, (double) spaceship_vertices[2].y};
+
+    Vec2 asteroid_relative_position = vec2_subtract(asteroid->transform.position, player->transform.position);
+
+    Vec2 vector_to_player = vec2_subtract(player->transform.position, asteroid->transform.position);
+    double angle_to_player = vec2_angle(vector_to_player) * RAD2DEG;
+    if (angle_to_player < 0.0) angle_to_player += 360.0;
+    int closest_asteroid_vertice_index = (int) clamp(angle_to_player / 5, 0.0, 71.0);
+
+    int closest_asteroid_radius = asteroid->vertices[closest_asteroid_vertice_index];
+
+    if (vec2_distance(asteroid_relative_position, v0) < closest_asteroid_radius) return 1;
+    if (vec2_distance(asteroid_relative_position, v1) < closest_asteroid_radius) return 1;
+    if (vec2_distance(asteroid_relative_position, v2) < closest_asteroid_radius) return 1;
+
+    return 0;
+}
+
 void game_update_world(World *world, double delta_time)
 {
+    if (world->player->state != SPACESHIP_STATE_FREE)
+        return;
+
     world->player->transform.rotation += delta_time * world->player->controls.input_rudder * 3.0;
 
     if (world->player->controls.input_thrust != 0) {
@@ -104,6 +144,21 @@ void game_update_world(World *world, double delta_time)
     }
 
     world->player->transform.position = vec2_add(world->player->transform.position, vec2_multiply(world->player->velocity, delta_time));
+
+    for (int a = 0; a < world->num_asteroids; ++a) {
+        Asteroid *asteroid = world->asteroids[a];
+
+        if (!world->asteroids[a]->visible)
+            continue;
+
+        if (vec2_distance(world->player->transform.position, asteroid->transform.position) > asteroid->radius + PLAYER_RADIUS)
+            continue;
+
+        if (!player_intersects_asteroid(world->player, asteroid))
+            continue;
+
+        world->player->state = SPACESHIP_STATE_EXPLOSION;
+    }
 }
 
 void game_draw_world(World *world, Screen *screen)
@@ -115,6 +170,7 @@ void game_draw_world(World *world, Screen *screen)
 
     for (int a = 0; a < world->num_asteroids; ++a) {
         Asteroid *asteroid = world->asteroids[a];
+        asteroid->visible = 0;
 
         int position_x = (int) asteroid->transform.position.x + offset.x;
         int position_y = (int) asteroid->transform.position.y + offset.y;
@@ -125,10 +181,12 @@ void game_draw_world(World *world, Screen *screen)
         if (position_y + asteroid->radius < 0 || position_y - asteroid->radius > screen->height)
             continue;
 
-        int vx_prev = (int) (asteroid->vertices[35] * cos(350 * DEG2RAD));
-        int vy_prev = (int) (asteroid->vertices[35] * sin(350 * DEG2RAD));
+        asteroid->visible = 1;
 
-        for (int deg = 0, v = 0; deg < 360; deg += 10, v++) {
+        int vx_prev = (int) (asteroid->vertices[71] * cos(355 * DEG2RAD));
+        int vy_prev = (int) (asteroid->vertices[71] * sin(355 * DEG2RAD));
+
+        for (int deg = 0, v = 0; deg < 360; deg += 5, v++) {
             int vx = (int) (asteroid->vertices[v] * cos(deg * DEG2RAD));
             int vy = (int) (asteroid->vertices[v] * sin(deg * DEG2RAD));
             render_line(
@@ -142,21 +200,21 @@ void game_draw_world(World *world, Screen *screen)
         }
     }
 
+    uint32_t spaceship_color = world->player->state == SPACESHIP_STATE_FREE ? 0xffffff : 0xff0000;
 
-    Vec2i nose = vec2i_rotate((Vec2i) {16, 0}, world->player->transform.rotation);
-    Vec2i side1 = vec2i_rotate((Vec2i) {-16, 8}, world->player->transform.rotation);
-    Vec2i side2 = vec2i_rotate((Vec2i) {-16, -8}, world->player->transform.rotation);
+    Vec2i vertices[3];
+    get_spaceship_vertices(vertices, world->player);
 
     Vec2i position = {
         .x = screen->width_2,
         .y = screen->height_2,
     };
 
-    render_line(screen, vec2i_add(side1, position), vec2i_add(nose, position), 0xffffff);
-    render_line(screen, vec2i_add(nose, position), vec2i_add(side2, position), 0xffffff);
-    render_line(screen, vec2i_add(side2, position), vec2i_add(side1, position), 0xffffff);
+    render_line(screen, vec2i_add(vertices[0], position), vec2i_add(vertices[1], position), spaceship_color);
+    render_line(screen, vec2i_add(vertices[1], position), vec2i_add(vertices[2], position), spaceship_color);
+    render_line(screen, vec2i_add(vertices[2], position), vec2i_add(vertices[0], position), spaceship_color);
 
-    if (world->player->controls.current_thrust > 0.0) {
+    if (world->player->controls.current_thrust > 0.0 && world->player->state == SPACESHIP_STATE_FREE) {
         Vec2i p1 = vec2i_rotate((Vec2i) {-32, 0}, world->player->transform.rotation);
         Vec2i p2 = vec2i_rotate((Vec2i) {-18, 4}, world->player->transform.rotation);
         Vec2i p3 = vec2i_rotate((Vec2i) {-18, -4}, world->player->transform.rotation);
