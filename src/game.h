@@ -9,6 +9,9 @@
 
 #define PLAYER_RADIUS 16
 
+#define TORPEDO_RELOAD_TIME 1.0 // sec
+#define TORPEDO_FLIGHT_TIME 5.0 // sec
+
 #define pixel(s, x, y) ((s)->buffer[(((s)->height - (y) - 1) * (s)->width) + (x)])
 
 typedef struct {
@@ -31,6 +34,7 @@ typedef struct {
     double target_rudder;
     int input_thrust;
     int input_rudder;
+    int input_fire;
 } SpaceshipControls;
 
 typedef enum {
@@ -43,7 +47,14 @@ typedef struct {
     SpaceshipControls controls;
     Vec2 velocity;
     SpaceshipState state;
+    double torpedo_reload_timer;
 } Spaceship;
+
+typedef struct {
+    Transform transform;
+    Vec2 velocity;
+    double timer;
+} Torpedo;
 
 typedef struct {
     Transform transform;
@@ -55,6 +66,7 @@ typedef struct {
 typedef struct {
     Spaceship *player;
     Asteroid *asteroids[1024];
+    Torpedo *torpedoes[32];
     unsigned int num_asteroids;
 } World;
 

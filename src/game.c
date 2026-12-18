@@ -76,6 +76,10 @@ void game_init_world(World *world)
         }
     }
 
+    for (int t = 0; t < 32; t++) {
+        world->torpedoes[t] = NULL;
+    }
+
     Spaceship *player = malloc(sizeof(Spaceship));
     player->transform = (Transform) {
         .position = {.x = 0.0, .y = 0.0},
@@ -91,6 +95,7 @@ void game_init_world(World *world)
         .input_rudder = 0.0,
     };
     player->state = SPACESHIP_STATE_FREE;
+    player->torpedo_reload_timer = 0.0;
 
     world->player = player;
 }
@@ -127,10 +132,55 @@ static int player_intersects_asteroid(Spaceship *player, Asteroid *asteroid)
     return 0;
 }
 
+static void fire_torpedo(World *world, Spaceship *spaceship)
+{
+    if (world->player->torpedo_reload_timer > EPSILON)
+        return;
+
+    world->player->torpedo_reload_timer = TORPEDO_RELOAD_TIME;
+
+    for (int t = 0; t < 32; t++) {
+        if (world->torpedoes[t] != NULL)
+            continue;
+
+        Torpedo *torpedo = malloc(sizeof(Torpedo));
+        torpedo->transform = spaceship->transform;
+        Vec2 torpedo_velocity = vec2_rotate((Vec2) {.x = 200.0, .y = 0.0}, spaceship->transform.rotation);
+        torpedo->velocity = vec2_add(spaceship->velocity, torpedo_velocity);
+        torpedo->timer = 0.0;
+        world->torpedoes[t] = torpedo;
+        break;
+    }
+}
+
 void game_update_world(World *world, double delta_time)
 {
     if (world->player->state != SPACESHIP_STATE_FREE)
         return;
+
+    if (world->player->torpedo_reload_timer > 0.0) {
+        world->player->torpedo_reload_timer -= delta_time;
+        world->player->torpedo_reload_timer = fmax(world->player->torpedo_reload_timer, 0.0);
+    }
+
+    for (int t = 0; t < 32; t++) {
+        if (world->torpedoes[t] == NULL)
+            continue;
+
+        world->torpedoes[t]->timer += delta_time;
+
+        if (world->torpedoes[t]->timer > TORPEDO_FLIGHT_TIME) {
+            free(world->torpedoes[t]);
+            world->torpedoes[t] = NULL;
+            continue;
+        }
+
+        world->torpedoes[t]->transform.position = vec2_add(world->torpedoes[t]->transform.position, vec2_multiply(world->torpedoes[t]->velocity, delta_time));
+    }
+
+    if (world->player->controls.input_fire) {
+        fire_torpedo(world, world->player);
+    }
 
     world->player->transform.rotation += delta_time * world->player->controls.input_rudder * 3.0;
 
@@ -200,6 +250,23 @@ void game_draw_world(World *world, Screen *screen)
         }
     }
 
+    for (int t = 0; t < 32; t++) {
+        if (world->torpedoes[t] == NULL)
+            continue;
+
+        Torpedo *torpedo = world->torpedoes[t];
+
+        Vec2i position = {
+            .x = (int) torpedo->transform.position.x + offset.x,
+            .y = (int) torpedo->transform.position.y + offset.y,
+        };
+
+        Vec2i p1 = vec2i_rotate((Vec2i) {-4, 0}, torpedo->transform.rotation);
+        Vec2i p2 = vec2i_rotate((Vec2i) {4, 0}, torpedo->transform.rotation);
+
+        render_line(screen, vec2i_add(p1, position), vec2i_add(p2, position), 0xff0000);
+    }
+
     uint32_t spaceship_color = world->player->state == SPACESHIP_STATE_FREE ? 0xffffff : 0xff0000;
 
     Vec2i vertices[3];
@@ -238,4 +305,9 @@ void game_process_input(World *world, const int keys[256])
         world->player->controls.input_thrust = 1;
     else
         world->player->controls.input_thrust = 0;
+
+    if (keys[32])
+        world->player->controls.input_fire = 1;
+    else
+        world->player->controls.input_fire = 0;
 }
